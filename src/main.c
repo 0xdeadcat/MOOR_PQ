@@ -1648,6 +1648,41 @@ static int run_da(void) {
                  g_da_config.num_peers);
     }
 
+    /* Auto-peer from the authority set (enclave or hardcoded da_list).
+     * Every OTHER directory authority in the trusted set becomes a
+     * vote-exchange peer automatically, keyed by identity_pk. Without this a
+     * multi-DA network silently degrades to a 1-of-N consensus whenever an
+     * operator forgets --da-peers: each DA then signs alone and the majority
+     * quorum (num_trusted/2+1) can never be met. Self is identified by key,
+     * so this is correct even for multiple DAs on one host/loopback. */
+    for (int d = 0; d < g_config.num_das && g_da_config.num_peers < 8; d++) {
+        const moor_da_entry_t *e = &g_config.da_list[d];
+        static const uint8_t zero32[32] = {0};
+        if (sodium_memcmp(e->identity_pk, zero32, 32) == 0)
+            continue;  /* no key -> cannot establish vote trust */
+        if (sodium_memcmp(e->identity_pk, g_da_config.identity_pk, 32) == 0)
+            continue;  /* that's us */
+        int dup = 0;
+        for (int p = 0; p < g_da_config.num_peers; p++) {
+            if (sodium_memcmp(g_da_config.peers[p].identity_pk,
+                              e->identity_pk, 32) == 0) { dup = 1; break; }
+        }
+        if (dup) continue;  /* already configured via --da-peers */
+        int idx = g_da_config.num_peers;
+        snprintf(g_da_config.peers[idx].address,
+                 sizeof(g_da_config.peers[idx].address), "%s", e->address);
+        g_da_config.peers[idx].port = e->port;
+        memcpy(g_da_config.peers[idx].identity_pk, e->identity_pk, 32);
+        if (e->has_pq) {
+            memcpy(g_da_config.peers[idx].pq_identity_pk,
+                   e->pq_identity_pk, MOOR_MLDSA_PK_LEN);
+            g_da_config.peers[idx].has_pq = 1;
+        }
+        g_da_config.num_peers++;
+        LOG_INFO("DA: auto-peer from authority set: %s:%u",
+                 e->address, e->port);
+    }
+
     /* Fill in missing peer identity keys from hardcoded DA list.
      * Like Tor: DA keys are compiled into the binary so vote trust
      * works without manual key exchange. */
