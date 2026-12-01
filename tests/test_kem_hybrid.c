@@ -10,6 +10,7 @@
 #include <string.h>
 #include <sodium.h>
 #include "moor/kem.h"
+#include "moor/sig.h"
 #include "moor/crypto_suite.h"
 
 static int fails = 0;
@@ -73,6 +74,41 @@ int main(void) {
           "hybrid sizes = ML-KEM || HQC-192");
 
     free(pk); free(sk); free(ct);
+
+    printf("== trust-root hybrid signature (ML-DSA-65 + SLH-DSA-192s) ==\n");
+    {
+        unsigned char *spk = malloc(MOOR_HYBRID_SIG_PK_LEN);
+        unsigned char *ssk = malloc(MOOR_HYBRID_SIG_SK_LEN);
+        unsigned char *sig = malloc(MOOR_HYBRID_SIG_LEN);
+        const char *m1 = "moor trust-root attestation";
+        const char *m2 = "moor trust-root attestatioN"; /* 1 bit different */
+        size_t slen = 0;
+
+        CHECK(moor_sig_hybrid_keygen(spk, ssk) == 0, "hybrid-sig keygen");
+        CHECK(moor_sig_hybrid_sign(sig, &slen, (const unsigned char *)m1,
+                                   strlen(m1), ssk) == 0 && slen == MOOR_HYBRID_SIG_LEN,
+              "hybrid-sig sign (len = ML-DSA || SLH-DSA)");
+        CHECK(moor_sig_hybrid_verify(sig, slen, (const unsigned char *)m1,
+                                     strlen(m1), spk) == 0, "hybrid-sig verifies");
+        CHECK(moor_sig_hybrid_verify(sig, slen, (const unsigned char *)m2,
+                                     strlen(m2), spk) != 0, "wrong message rejected");
+
+        /* Tamper the ML-DSA half -> must fail (both halves required). */
+        sig[0] ^= 0x01;
+        CHECK(moor_sig_hybrid_verify(sig, slen, (const unsigned char *)m1,
+                                     strlen(m1), spk) != 0, "tamper ML-DSA sig rejected");
+        sig[0] ^= 0x01;
+        /* Tamper the SLH-DSA half -> must fail. */
+        sig[MOOR_MLDSA_SIG_LEN] ^= 0x01;
+        CHECK(moor_sig_hybrid_verify(sig, slen, (const unsigned char *)m1,
+                                     strlen(m1), spk) != 0, "tamper SLH-DSA sig rejected");
+        sig[MOOR_MLDSA_SIG_LEN] ^= 0x01;
+        /* Sanity: restored signature verifies again. */
+        CHECK(moor_sig_hybrid_verify(sig, slen, (const unsigned char *)m1,
+                                     strlen(m1), spk) == 0, "restored sig verifies");
+        free(spk); free(ssk); free(sig);
+    }
+
     printf("\n%s (%d failure%s)\n", fails ? "FAILED" : "ALL PASS", fails, fails == 1 ? "" : "s");
     return fails ? 1 : 0;
 }

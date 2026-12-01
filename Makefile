@@ -90,7 +90,8 @@ PQCLEAN_SOURCES = $(wildcard $(SRCDIR)/pqclean/common/*.c) \
                   $(wildcard $(SRCDIR)/pqclean/ml_kem_768/*.c) \
                   $(wildcard $(SRCDIR)/pqclean/falcon_512/*.c) \
                   $(wildcard $(SRCDIR)/pqclean/ml_dsa_65/*.c) \
-                  $(wildcard $(SRCDIR)/pqclean/hqc_192/*.c)
+                  $(wildcard $(SRCDIR)/pqclean/hqc_192/*.c) \
+                  $(wildcard $(SRCDIR)/pqclean/slhdsa_192s/*.c)
 
 MAIN_SRC = $(SRCDIR)/main.c
 OBJECTS = $(patsubst $(SRCDIR)/%.c,$(OBJDIR)/%.o,$(SOURCES))
@@ -183,7 +184,7 @@ $(OBJDIR):
 	mkdir -p $(OBJDIR)
 
 $(OBJDIR)/pqclean:
-	mkdir -p $(OBJDIR)/pqclean/common $(OBJDIR)/pqclean/ml_kem_768 $(OBJDIR)/pqclean/falcon_512 $(OBJDIR)/pqclean/ml_dsa_65 $(OBJDIR)/pqclean/hqc_192
+	mkdir -p $(OBJDIR)/pqclean/common $(OBJDIR)/pqclean/ml_kem_768 $(OBJDIR)/pqclean/falcon_512 $(OBJDIR)/pqclean/ml_dsa_65 $(OBJDIR)/pqclean/hqc_192 $(OBJDIR)/pqclean/slhdsa_192s
 
 $(OBJDIR)/%.o: $(SRCDIR)/%.c | $(OBJDIR)
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -325,8 +326,8 @@ $(TEST_MLDSA_KAT_TARGET): $(TEST_MLDSA_KAT_SRC) $(ALL_OBJECTS)
 # Crypto-agility KEM unit test (standalone: ML-KEM-768 / HQC-192 / trust-root hybrid).
 # Links only kem.o + the vendored PQClean objects -- no ALL_OBJECTS (avoids main()).
 TEST_KEM_HYBRID_TARGET = test_kem_hybrid
-$(TEST_KEM_HYBRID_TARGET): tests/test_kem_hybrid.c $(OBJDIR)/kem.o $(PQCLEAN_OBJECTS) | $(OBJDIR) $(OBJDIR)/pqclean
-	$(CC) $(CFLAGS) $< $(OBJDIR)/kem.o $(PQCLEAN_OBJECTS) $(SODIUM_LIBS) -o $@
+$(TEST_KEM_HYBRID_TARGET): tests/test_kem_hybrid.c $(OBJDIR)/kem.o $(OBJDIR)/sig.o $(PQCLEAN_OBJECTS) | $(OBJDIR) $(OBJDIR)/pqclean
+	$(CC) $(CFLAGS) $< $(OBJDIR)/kem.o $(OBJDIR)/sig.o $(PQCLEAN_OBJECTS) $(SODIUM_LIBS) -o $@
 
 test-kem: $(TEST_KEM_HYBRID_TARGET)
 	@echo "=== crypto-agility KEM test ==="
