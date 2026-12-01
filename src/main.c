@@ -4263,25 +4263,37 @@ static int keygen_enclave(const char *data_dir, const char *address,
     for (int i = 0; i < 32; i++)
         snprintf(hex_pk + i * 2, 3, "%02x", pk[i]);
 
-    /* Print enclave file entry */
+    /* Full ML-DSA-65 pubkey hex for the enclave line. Including it makes
+     * enclave DAs PQ-capable (has_pq=1), so clients ENFORCE ML-DSA on the
+     * consensus signatures instead of trusting Ed25519 alone. */
+    char *hex_pq_full = NULL;
+    if (has_pq) {
+        hex_pq_full = malloc((size_t)MOOR_MLDSA_PK_LEN * 2 + 1);
+        if (hex_pq_full)
+            for (int i = 0; i < MOOR_MLDSA_PK_LEN; i++)
+                snprintf(hex_pq_full + i * 2, 3, "%02x", pq_pk[i]);
+    }
+
+    /* Print enclave file entry: "addr:port ed25519hex [mldsahex]" */
     fprintf(stdout,
         "# MOOR Enclave — DA key generated\n"
         "#\n"
-        "# Add this line to your .enclave file:\n"
-        "%s:%u %s\n"
+        "# Add this line to your .enclave file:\n");
+    if (hex_pq_full)
+        fprintf(stdout, "%s:%u %s %s\n", address, port, hex_pk, hex_pq_full);
+    else
+        fprintf(stdout, "%s:%u %s\n", address, port, hex_pk);
+    fprintf(stdout,
         "#\n"
         "# Keys saved to: %s\n"
         "# Ed25519 identity:  %s\n",
-        address, port, hex_pk,
         data_dir, hex_pk);
 
-    if (has_pq) {
-        char hex_pq[20];
-        for (int i = 0; i < 8; i++)
-            snprintf(hex_pq + i * 2, 3, "%02x", pq_pk[i]);
-        fprintf(stdout, "# ML-DSA-65 PQ key:  %s... (%d bytes)\n",
-                hex_pq, MOOR_MLDSA_PK_LEN);
-    }
+    if (has_pq)
+        fprintf(stdout,
+            "# ML-DSA-65 PQ key included in line (%d bytes) -- enforces PQ "
+            "consensus verification\n", MOOR_MLDSA_PK_LEN);
+    free(hex_pq_full);
 
     fprintf(stdout,
         "#\n"

@@ -905,7 +905,8 @@ int moor_enclave_load(moor_config_t *cfg, const char *path) {
     memset(cfg->da_list, 0, sizeof(cfg->da_list));
     cfg->num_das = 0;
 
-    char line[256];
+    /* Large enough for "addr:port ed25519hex(64) mldsahex(3904)" + slack. */
+    char line[4300];
     int lineno = 0;
     while (fgets(line, sizeof(line), f)) {
         lineno++;
@@ -923,10 +924,12 @@ int moor_enclave_load(moor_config_t *cfg, const char *path) {
             continue;
         }
 
-        /* Parse: address:port hex_pk */
+        /* Parse: address:port ed25519hex [mldsahex] */
         char addr_port[80] = {0};
         char hex_pk[128] = {0};
-        if (sscanf(line, "%79s %127s", addr_port, hex_pk) < 1) continue;
+        char hex_pq[MOOR_MLDSA_PK_LEN * 2 + 1];
+        hex_pq[0] = '\0';
+        if (sscanf(line, "%79s %127s %3904s", addr_port, hex_pk, hex_pq) < 1) continue;
 
         /* Split address:port.  IPv6 uses bracket notation: [::1]:9030 */
         char *port_str = NULL;
@@ -970,6 +973,20 @@ int moor_enclave_load(moor_config_t *cfg, const char *path) {
                 sscanf(hex_pk + i * 2, "%02x", &b);
                 da->identity_pk[i] = (uint8_t)b;
             }
+        }
+
+        /* Optional ML-DSA-65 pubkey (3rd token). Its presence marks this DA
+         * PQ-capable, so clients REQUIRE a valid ML-DSA signature on the
+         * consensus (not just Ed25519) -- closes the enclave PQ-downgrade gap. */
+        if (hex_pq[0] && strlen(hex_pq) == (size_t)MOOR_MLDSA_PK_LEN * 2) {
+            for (int i = 0; i < MOOR_MLDSA_PK_LEN; i++) {
+                unsigned int b;
+                sscanf(hex_pq + i * 2, "%02x", &b);
+                da->pq_identity_pk[i] = (uint8_t)b;
+            }
+            da->has_pq = 1;
+            LOG_INFO("enclave: DA %s:%u is PQ-capable (ML-DSA enforced)",
+                     da->address, da->port);
         }
 
         cfg->num_das++;
