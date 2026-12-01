@@ -76,6 +76,7 @@ int g_use_bridges = 0;  /* non-static: accessed by socks5.c for bridge routing *
 static char g_bridge_transport[32] = "scramble";
 /* PQ hybrid is always enabled -- no toggle needed */
 static int g_pow_difficulty = 0;
+static int g_min_suite = 0;  /* crypto-agility floor a DA advertises (0 => default 0x01) */
 static char g_geoip_file[256] = "";
 static char g_geoip6_file[256] = "";
 static int g_conflux = 0;
@@ -338,6 +339,9 @@ static void parse_args_into_config(moor_config_t *cfg, int argc, char **argv) {
         }
         else if (strcmp(argv[i], "--pow-difficulty") == 0 && i + 1 < argc) {
             moor_config_set(cfg, "PowDifficulty", argv[++i]);
+        }
+        else if (strcmp(argv[i], "--min-suite") == 0 && i + 1 < argc) {
+            g_min_suite = atoi(argv[++i]);  /* DA: advertise this crypto-suite floor */
         }
         else if (strcmp(argv[i], "--pow-memlimit") == 0 && i + 1 < argc) {
             moor_config_set(cfg, "PowMemLimit", argv[++i]);
@@ -1705,6 +1709,7 @@ static int run_da(void) {
     }
 
     g_da_config.pow_difficulty = g_pow_difficulty;
+    g_da_config.min_suite = (uint8_t)g_min_suite;
 
     moor_da_init(&g_da_config);
 

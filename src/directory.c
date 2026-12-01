@@ -652,6 +652,10 @@ static int consensus_body_build(uint8_t **body_out, size_t *body_len_out,
     for (int i = 7; i >= 0; i--) buf[off++] = (uint8_t)(cons->fresh_until >> (i * 8));
     for (int i = 7; i >= 0; i--) buf[off++] = (uint8_t)(cons->valid_until >> (i * 8));
 
+    /* Crypto-agility: the minimum suite is authenticated here so a downgrade
+     * attacker cannot strip the floor without breaking the DA signatures. */
+    buf[off++] = cons->min_suite;
+
     /* Relay count */
     buf[off++] = (uint8_t)(cons->num_relays >> 24);
     buf[off++] = (uint8_t)(cons->num_relays >> 16);
@@ -829,6 +833,8 @@ static int da_build_consensus_unlocked(moor_da_config_t *config) {
     config->consensus.valid_after = epoch;
     config->consensus.fresh_until = epoch + MOOR_CONSENSUS_INTERVAL;
     config->consensus.valid_until = epoch + MOOR_CONSENSUS_INTERVAL * 3;
+    /* Crypto-agility floor advertised (and signed) in this consensus. */
+    config->consensus.min_suite = config->min_suite ? config->min_suite : 0x01;
 
     /* Evict stale relays that haven't re-registered.
      * Relays re-register every CONSENSUS_INTERVAL/2 (30 min).
@@ -1069,6 +1075,7 @@ int moor_da_build_microdesc_consensus(moor_microdesc_consensus_t *mc,
     mc->valid_after = cons->valid_after;
     mc->fresh_until = cons->fresh_until;
     mc->valid_until = cons->valid_until;
+    mc->min_suite = cons->min_suite;
     mc->num_relays = cons->num_relays;
 
     for (uint32_t i = 0; i < cons->num_relays && i < MOOR_MAX_RELAYS; i++) {
@@ -3340,6 +3347,18 @@ int moor_client_fetch_consensus(moor_consensus_t *cons,
             LOG_ERROR("consensus: hybrid signature verification FAILED");
             return -1;
         }
+        /* Crypto-agility: the suite floor is now authenticated (it is signed in
+         * the consensus body). Enforce it before using the network, so a client
+         * that cannot satisfy the required suite refuses rather than silently
+         * negotiating a weaker handshake. */
+        if (!moor_suite_is_supported(cons->min_suite)) {
+            LOG_ERROR("consensus requires crypto-suite 0x%02x (%s) which this "
+                      "build does not support -- refusing", cons->min_suite,
+                      moor_suite_name(cons->min_suite));
+            return -1;
+        }
+        LOG_INFO("consensus crypto-suite floor: 0x%02x (%s)",
+                 cons->min_suite, moor_suite_name(cons->min_suite));
         /* Reject empty consensus — if all relays were reaped or the DA
          * is broken, an empty signed consensus would make the client
          * think the network has no relays and stop building circuits. */
@@ -4041,6 +4060,7 @@ int moor_client_fetch_consensus_via_microdesc(moor_consensus_t *cons,
     cons->valid_after = mc.valid_after;
     cons->fresh_until = mc.fresh_until;
     cons->valid_until = mc.valid_until;
+    cons->min_suite = mc.min_suite;
     cons->num_relays = mc.num_relays;
     for (uint32_t i = 0; i < mc.num_relays; i++)
         moor_microdesc_to_descriptor(&cons->relays[i], &mc.relays[i]);
@@ -4058,6 +4078,19 @@ int moor_client_fetch_consensus_via_microdesc(moor_consensus_t *cons,
         }
     }
     moor_microdesc_consensus_cleanup(&mc);
+
+    /* Crypto-agility: enforce the signed suite floor. The consensus signature
+     * has already been verified above, so min_suite is authentic; if this
+     * client cannot satisfy the required suite, refuse to use the network
+     * rather than silently fall back to a weaker handshake. */
+    if (!moor_suite_is_supported(cons->min_suite)) {
+        LOG_ERROR("consensus requires crypto-suite 0x%02x (%s) which this build "
+                  "does not support -- refusing consensus",
+                  cons->min_suite, moor_suite_name(cons->min_suite));
+        return -1;
+    }
+    LOG_INFO("consensus crypto-suite floor: 0x%02x (%s)",
+             cons->min_suite, moor_suite_name(cons->min_suite));
     return 0;
 }
 

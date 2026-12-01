@@ -111,6 +111,8 @@ typedef struct {
     int      num_peers;
     /* PoW difficulty for relay admission */
     int      pow_difficulty;
+    /* Crypto-agility floor this DA advertises (0 => default 0x01). */
+    uint8_t  min_suite;
     /* BadExit: DA-configured bad exit identities */
     uint8_t badexit_ids[256][32];
     int     num_badexit;

@@ -683,6 +683,10 @@ int moor_consensus_serialize(uint8_t *out, size_t out_len,
     snprintf(tmp, sizeof(tmp), "valid-until %s\n", tbuf);
     if (bcat(out, out_len, &off, tmp) < 0) return -1;
 
+    /* Crypto-agility: minimum suite clients must satisfy (signed in body). */
+    snprintf(tmp, sizeof(tmp), "min-suite %u\n", (unsigned)cons->min_suite);
+    if (bcat(out, out_len, &off, tmp) < 0) return -1;
+
     if (bcat(out, out_len, &off,
              "known-flags Authority BadExit Exit Fast Guard "
              "MiddleOnly Running Stable Valid\n") < 0) return -1;
@@ -948,6 +952,7 @@ int moor_consensus_deserialize(moor_consensus_t *cons,
     /* Initialize */
     cons->num_relays = 0;
     cons->num_da_sigs = 0;
+    cons->min_suite = 0x01;  /* MOOR_SUITE_X25519_MLKEM768: default if line absent */
     memset(cons->srv_current, 0, 32);
     memset(cons->srv_previous, 0, 32);
     memset(cons->da_sigs, 0, sizeof(cons->da_sigs));
@@ -976,6 +981,9 @@ int moor_consensus_deserialize(moor_consensus_t *cons,
         }
         else if (strncmp(line, "valid-until ", 12) == 0) {
             cons->valid_until = parse_time(line + 12);
+        }
+        else if (strncmp(line, "min-suite ", 10) == 0) {
+            cons->min_suite = (uint8_t)atoi(line + 10);
         }
         else if (strncmp(line, "known-flags ", 12) == 0) {
             continue; /* informational */
@@ -1403,7 +1411,7 @@ size_t moor_microdesc_consensus_wire_size(const moor_microdesc_consensus_t *mc) 
     for (uint32_t i = 0; i < mc->num_da_sigs && i < MOOR_MAX_DA_AUTHORITIES; i++) {
         if (mc->da_sigs[i].has_pq) { mc_has_pq = 1; break; }
     }
-    size_t needed = 28 + (size_t)mc->num_relays * MICRODESC_WIRE_SIZE + 4;
+    size_t needed = 29 + (size_t)mc->num_relays * MICRODESC_WIRE_SIZE + 4;  /* +1 min_suite */
     for (uint32_t i = 0; i < mc->num_da_sigs && i < MOOR_MAX_DA_AUTHORITIES; i++) {
         needed += 96;
         if (mc_has_pq) {
@@ -1424,6 +1432,7 @@ int moor_microdesc_consensus_serialize(uint8_t *out, size_t out_len,
     for (int i = 7; i >= 0; i--) out[off++] = (uint8_t)(mc->valid_after >> (i * 8));
     for (int i = 7; i >= 0; i--) out[off++] = (uint8_t)(mc->fresh_until >> (i * 8));
     for (int i = 7; i >= 0; i--) out[off++] = (uint8_t)(mc->valid_until >> (i * 8));
+    out[off++] = mc->min_suite;  /* crypto-agility floor */
     out[off++] = (uint8_t)(mc->num_relays >> 24);
     out[off++] = (uint8_t)(mc->num_relays >> 16);
     out[off++] = (uint8_t)(mc->num_relays >> 8);
@@ -1472,7 +1481,7 @@ int moor_microdesc_consensus_serialize(uint8_t *out, size_t out_len,
 
 int moor_microdesc_consensus_deserialize(moor_microdesc_consensus_t *mc,
                                           const uint8_t *data, size_t data_len) {
-    if (data_len < 28) return -1;
+    if (data_len < 29) return -1;
     /* Save relays pointer before zeroing (caller may have pre-allocated) */
     moor_microdesc_t *saved_relays = mc->relays;
     uint32_t saved_cap = mc->relay_capacity;
@@ -1487,6 +1496,7 @@ int moor_microdesc_consensus_deserialize(moor_microdesc_consensus_t *mc,
     for (int i = 7; i >= 0; i--) mc->fresh_until |= (uint64_t)data[off++] << (i * 8);
     mc->valid_until = 0;
     for (int i = 7; i >= 0; i--) mc->valid_until |= (uint64_t)data[off++] << (i * 8);
+    mc->min_suite = data[off++];  /* crypto-agility floor */
     mc->num_relays = ((uint32_t)data[off] << 24) | ((uint32_t)data[off+1] << 16) |
                      ((uint32_t)data[off+2] << 8) | data[off+3];
     off += 4;

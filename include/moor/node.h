@@ -80,6 +80,11 @@ typedef struct {
 #define BW_WMM 6  /* Weight for Middle in middle position */
 #define BW_WMD 7  /* Weight for Dir in middle position */
 #define BW_WEIGHT_SCALE 10000
+    /* Crypto-agility: minimum crypto-suite ID (moor_crypto_suite_t) clients
+     * must be able to satisfy to use this network. Signed in the consensus
+     * body, so raising the floor can't be stripped by a downgrade attacker.
+     * Defaults to 0x01 (X25519+ML-KEM-768) for back-compat. */
+    uint8_t min_suite;
 } moor_consensus_t;
 
 /* Consensus lifecycle: init, cleanup, copy */
@@ -193,6 +198,7 @@ typedef struct {
 
 typedef struct {
     uint64_t valid_after, fresh_until, valid_until;
+    uint8_t  min_suite;                  /* crypto-agility floor (mirrors moor_consensus_t) */
     uint32_t num_relays;
     uint32_t relay_capacity;             /* allocated size of relays[] */
     moor_microdesc_t *relays;            /* dynamically allocated */
