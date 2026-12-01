@@ -1121,10 +1121,20 @@ int moor_consensus_verify_hybrid(const moor_consensus_t *cons,
     size_t body_len = 0;
 
     int verified = 0;
-    int majority = (num_trusted <= 2) ? 1 : (num_trusted / 2) + 1;
+    /* F-03: require a genuine majority of DISTINCT authorities. The previous
+     * "(num_trusted <= 2) ? 1 : ..." exemption collapsed the trust model to a
+     * single authority for the shipped 2-DA config -- compromise of one DA
+     * host then became the entire trust root. Two authorities still cannot
+     * provide Byzantine fault tolerance, but 1-of-N must never be accepted. */
+    int majority = (num_trusted / 2) + 1;
+    /* Credit each trusted key at most once, so a single malicious DA cannot
+     * forge a majority by replaying its signature across da_sigs slots. */
+    uint8_t counted[MOOR_MAX_DA_AUTHORITIES];
+    memset(counted, 0, sizeof(counted));
 
-    for (uint32_t i = 0; i < cons->num_da_sigs; i++) {
-        for (int j = 0; j < num_trusted; j++) {
+    for (uint32_t i = 0; i < cons->num_da_sigs && i < MOOR_MAX_DA_AUTHORITIES; i++) {
+        for (int j = 0; j < num_trusted && j < MOOR_MAX_DA_AUTHORITIES; j++) {
+            if (counted[j]) continue;  /* this trusted key already credited */
             if (sodium_memcmp(cons->da_sigs[i].identity_pk,
                              trusted_keys[j].ed25519_pk, 32) == 0) {
                 /* Step 1: Ed25519 verify (cheap, ~10us) */
@@ -1166,6 +1176,7 @@ int moor_consensus_verify_hybrid(const moor_consensus_t *cons,
                     break;
                 }
 
+                counted[j] = 1;
                 verified++;
                 break;
             }
