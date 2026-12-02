@@ -156,6 +156,23 @@ moor --mode relay --enclave mynet.enclave
 moor             --enclave mynet.enclave  # client
 ```
 
+### Testing network (loopback)
+
+To run a whole network on one machine for development — DAs, relays and a
+client all on `127.0.0.1` — add `TestingNetwork 1` (or `--testing-network`)
+to every node. This relaxes the public-internet assumptions (relays may
+advertise loopback/private addresses, the DA skips the source-IP check, and
+relays extend to each other and exit to localhost) so a self-contained net
+can form. **Never enable it on the public network** — it disables
+descriptor anti-spoofing.
+
+One command stands up a DA + 3 relays + client and fetches a page through a
+real 3-hop circuit end to end (needs `python3`):
+
+```bash
+make testnet          # or: scripts/testnet.sh [NUM_RELAYS]
+```
+
 ## Default network
 
 | Node | Role | Location |

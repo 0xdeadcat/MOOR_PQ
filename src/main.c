@@ -1871,10 +1871,14 @@ static int run_relay(void) {
            sizeof(g_relay_cfg.exit_policy));
 
     if ((g_relay_flags & NODE_FLAG_EXIT) && g_config.exit_policy.num_rules == 0) {
-        moor_exit_policy_set_defaults(&g_config.exit_policy);
+        if (g_config.testing_network)
+            moor_exit_policy_set_accept_all(&g_config.exit_policy);
+        else
+            moor_exit_policy_set_defaults(&g_config.exit_policy);
         memcpy(&g_relay_cfg.exit_policy, &g_config.exit_policy,
                sizeof(g_relay_cfg.exit_policy));
-        LOG_INFO("exit relay: applied default exit policy (%d rules)",
+        LOG_INFO("exit relay: applied %s exit policy (%d rules)",
+                 g_config.testing_network ? "accept-all testing" : "default",
                  g_config.exit_policy.num_rules);
     }
 

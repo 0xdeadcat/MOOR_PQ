@@ -2270,10 +2270,15 @@ int moor_relay_handle_relay(moor_connection_t *conn,
                     return -1;
                 uint16_t port = (uint16_t)port_val;
 
-                /* Reject exit connections to private/reserved addresses */
-                if (is_private_address(addr_port)) {
-                    LOG_WARN("RELAY_BEGIN: rejecting private address");
-                    return -1;
+                /* Reject exit connections to private/reserved addresses.
+                 * TestingNetwork is a closed, trusted net (chutney-style):
+                 * exiting to a local service is the point, and SSRF is moot. */
+                {
+                    extern moor_config_t g_config;
+                    if (!g_config.testing_network && is_private_address(addr_port)) {
+                        LOG_WARN("RELAY_BEGIN: rejecting private address");
+                        return -1;
+                    }
                 }
 
                 /* M9: Reject hostnames that could hit internal search domains.
@@ -3379,12 +3384,16 @@ int moor_relay_exit_connect(moor_circuit_t *circ, uint16_t stream_id,
 dns_done:
     /* DNS rebinding protection: check resolved IP against private ranges.
      * A hostname like "evil.example.com" could resolve to 127.0.0.1 etc.
-     * The hostname-level check in RELAY_BEGIN only catches literal IPs. */
-    if (is_private_address(resolved_ip)) {
-        LOG_WARN("RELAY_BEGIN: DNS rebinding blocked (stream %u)", stream_id);
-        freeaddrinfo(res);
-        exit_send_relay_end(circ, stream_id);
-        return -1;
+     * The hostname-level check in RELAY_BEGIN only catches literal IPs.
+     * Skipped on a TestingNetwork (closed, trusted net exiting to localhost). */
+    {
+        extern moor_config_t g_config;
+        if (!g_config.testing_network && is_private_address(resolved_ip)) {
+            LOG_WARN("RELAY_BEGIN: DNS rebinding blocked (stream %u)", stream_id);
+            freeaddrinfo(res);
+            exit_send_relay_end(circ, stream_id);
+            return -1;
+        }
     }
 
     /* Exit policy check */

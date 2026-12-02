@@ -1251,3 +1251,14 @@ void moor_exit_policy_set_defaults(moor_exit_policy_t *policy) {
         policy->rules[policy->num_rules++] = rule;
     }
 }
+
+/* Permissive "accept *:*" policy for a TestingNetwork exit. The public
+ * default rejects RFC1918/loopback, but a closed test net legitimately
+ * exits to local origin servers, so an exit there accepts everything. */
+void moor_exit_policy_set_accept_all(moor_exit_policy_t *policy) {
+    policy->num_rules = 0;
+    moor_exit_policy_rule_t rule;
+    memset(&rule, 0, sizeof(rule));
+    if (parse_exit_policy_rule(&rule, "accept *:*") == 0)
+        policy->rules[policy->num_rules++] = rule;
+}

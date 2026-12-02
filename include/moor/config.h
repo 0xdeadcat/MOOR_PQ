@@ -240,6 +240,9 @@ int moor_exit_policy_allows(const moor_exit_policy_t *policy,
 /* Populate exit policy with sane defaults (reject private, SMTP; accept rest) */
 void moor_exit_policy_set_defaults(moor_exit_policy_t *policy);
 
+/* Permissive accept-all policy for a TestingNetwork exit (allows localhost). */
+void moor_exit_policy_set_accept_all(moor_exit_policy_t *policy);
+
 /* Validate config after parsing. Checks bounds, cross-field requirements.
  * Returns 0 on success, -1 on invalid config (logs specific error). */
 int moor_config_validate(const moor_config_t *cfg);

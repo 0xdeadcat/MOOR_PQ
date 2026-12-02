@@ -333,6 +333,14 @@ test-kem: $(TEST_KEM_HYBRID_TARGET)
 	@echo "=== crypto-agility KEM test ==="
 	./$(TEST_KEM_HYBRID_TARGET)
 
+# End-to-end network test: stand up a private MOOR net on loopback (DA +
+# relays + client, TestingNetwork) and fetch a page through a real 3-hop
+# circuit. Proves the data plane, not just the control plane. Needs python3.
+.PHONY: testnet
+testnet: $(TARGET)
+	@echo "=== MOOR end-to-end network test ==="
+	MOOR=./$(TARGET) bash scripts/testnet.sh
+
 test: tests
 	@echo "=== Running tests ==="
 	./$(TEST_CRYPTO_TARGET)
