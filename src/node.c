@@ -1298,6 +1298,18 @@ const moor_node_descriptor_t *moor_node_select_relay_diverse(
     const uint8_t *exclude_ids, int num_exclude,
     const moor_node_descriptor_t **selected_descs, int num_selected) {
 
+    /* TestingNetwork: a private net often runs every relay in one subnet /
+     * AS / country (one host, or several VMs in one datacenter), which the
+     * country/AS diversity rule would treat as a conflict and keep retrying.
+     * Skip the diversity preference entirely; distinct-hop selection is still
+     * guaranteed by exclude_ids. */
+    {
+        extern moor_config_t g_config;
+        if (g_config.testing_network)
+            return moor_node_select_relay(cons, required_flags,
+                                          exclude_ids, num_exclude);
+    }
+
     /* Try up to 10 times to find a relay in a different country/AS */
     for (int attempt = 0; attempt < 10; attempt++) {
         const moor_node_descriptor_t *candidate =
