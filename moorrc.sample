@@ -46,6 +46,18 @@
 #DAAddress 107.174.70.38
 #DAPort 9030
 
+## DirAuthority: define your own directory authority set with trust keys
+## carried INLINE (Tor-style). The FIRST DirAuthority line REPLACES the
+## compiled-in defaults, so you can fully diversify/relocate the authority
+## set from this file alone -- no recompile, no separate --enclave file.
+## Format:  DirAuthority <addr:port> <ed25519hex(64)> [mldsahex(3904)]
+## Supplying the 3rd token (ML-DSA-65 pubkey) makes clients REQUIRE a valid
+## post-quantum signature on the consensus from that authority. Repeat the
+## line (up to 9) for a quorum; a true majority must agree. Generate a line
+## per host with:  moor --keygen-enclave --advertise <ip> --DirPort 9030
+#DirAuthority 198.51.100.10:9030 <ed25519hex> <mldsahex>
+#DirAuthority 203.0.113.20:9030 <ed25519hex> <mldsahex>
+
 ## Fallback directory (used when DAs are unreachable)
 #FallbackDir 1.2.3.4:9030:abcdef0123456789...
 

@@ -76,6 +76,7 @@ typedef struct {
     uint16_t     da_port;
     moor_da_entry_t da_list[9];     /* MOOR_MAX_DA_AUTHORITIES */
     int             num_das;
+    uint8_t         da_overridden;  /* 1 once a DirAuthority line replaced defaults */
     char         data_dir[256];
     char         da_peers[512];
     uint64_t     bandwidth;

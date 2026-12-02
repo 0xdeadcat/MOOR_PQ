@@ -336,6 +336,63 @@ static int da_restore_keys_from_snapshot(moor_da_entry_t *entry,
     return 0;
 }
 
+/* Parse one DA entry "addr:port ed25519hex [mldsahex]" into *da.
+ * Shared by the Enclave loader and the DirAuthority config directive so the
+ * trust-anchor parser lives in exactly one place. IPv6 uses [::1]:port.
+ * Zeroes *da first, then populates address/port/identity_pk and, if the
+ * optional 3rd token is present, pq_identity_pk + has_pq=1 (which makes
+ * clients REQUIRE a valid ML-DSA consensus signature from this DA).
+ * Returns 0 on success, -1 on any malformed field (fail-closed). */
+static int parse_da_entry_line(moor_da_entry_t *da, const char *line) {
+    char addr_port[80] = {0};
+    char hex_pk[128] = {0};
+    char hex_pq[MOOR_MLDSA_PK_LEN * 2 + 1];
+    hex_pq[0] = '\0';
+    if (sscanf(line, "%79s %127s %3904s", addr_port, hex_pk, hex_pq) < 1)
+        return -1;
+
+    char *port_str = NULL;
+    if (addr_port[0] == '[') {
+        char *bracket = strchr(addr_port, ']');
+        if (!bracket) return -1;               /* unterminated IPv6 bracket */
+        if (bracket[1] == ':') port_str = bracket + 2;
+        *bracket = '\0';
+        memmove(addr_port, addr_port + 1, strlen(addr_port + 1) + 1);
+    } else {
+        char *colon = strrchr(addr_port, ':');
+        if (colon) { *colon = '\0'; port_str = colon + 1; }
+    }
+    if (!addr_port[0]) return -1;
+    uint16_t port = port_str ? (uint16_t)atoi(port_str) : 0;
+    if (port == 0) port = MOOR_DEFAULT_DIR_PORT;
+
+    memset(da, 0, sizeof(*da));
+    snprintf(da->address, sizeof(da->address), "%s", addr_port);
+    da->port = port;
+
+    /* Ed25519 identity key (optional; zero if absent/malformed length) */
+    if (hex_pk[0]) {
+        if (strlen(hex_pk) != 64) return -1;
+        for (int i = 0; i < 32; i++) {
+            unsigned int b;
+            if (sscanf(hex_pk + i * 2, "%02x", &b) != 1) return -1;
+            da->identity_pk[i] = (uint8_t)b;
+        }
+    }
+
+    /* Optional ML-DSA-65 pubkey (3rd token) -> PQ-capable, ML-DSA enforced */
+    if (hex_pq[0]) {
+        if (strlen(hex_pq) != (size_t)MOOR_MLDSA_PK_LEN * 2) return -1;
+        for (int i = 0; i < MOOR_MLDSA_PK_LEN; i++) {
+            unsigned int b;
+            if (sscanf(hex_pq + i * 2, "%02x", &b) != 1) return -1;
+            da->pq_identity_pk[i] = (uint8_t)b;
+        }
+        da->has_pq = 1;
+    }
+    return 0;
+}
+
 int moor_config_set(moor_config_t *cfg, const char *key, const char *value) {
     if (strcmp(key, "Mode") == 0) {
         if (strcmp(value, "client") == 0) cfg->mode = MOOR_MODE_CLIENT;
@@ -454,6 +511,42 @@ int moor_config_set(moor_config_t *cfg, const char *key, const char *value) {
         int p = parse_port(value);
         if (p < 0) return -1;
         cfg->da_port = (uint16_t)p;
+    }
+    else if (strcmp(key, "DirAuthority") == 0) {
+        /* Tor-style trust anchor, keys carried inline:
+         *   DirAuthority <addr:port> <ed25519hex> [mldsahex]
+         * The first DirAuthority line REPLACES the compiled-in default DA
+         * set (like Tor), so an operator can fully diversify / relocate the
+         * authority set from the config file alone -- no recompile and no
+         * separate Enclave file. Fail-closed on malformed input. */
+        if (!cfg->da_overridden) {
+            memset(cfg->da_list, 0, sizeof(cfg->da_list));
+            cfg->num_das = 0;
+            cfg->da_overridden = 1;
+        }
+        if (cfg->num_das >= 9) {
+            LOG_WARN("DirAuthority: max 9 authorities, ignoring '%s'", value);
+            return 0;
+        }
+        moor_da_entry_t *da = &cfg->da_list[cfg->num_das];
+        if (parse_da_entry_line(da, value) != 0) {
+            LOG_ERROR("DirAuthority: malformed entry '%s'", value);
+            return -1;
+        }
+        uint8_t id_or = 0;
+        for (int i = 0; i < 32; i++) id_or |= da->identity_pk[i];
+        if (id_or == 0 && !da->has_pq) {
+            LOG_WARN("DirAuthority: %s:%u has no identity key; consensus from "
+                     "it will be rejected", da->address, da->port);
+        }
+        if (da->has_pq)
+            LOG_INFO("DirAuthority: %s:%u is PQ-capable (ML-DSA enforced)",
+                     da->address, da->port);
+        cfg->num_das++;
+        /* Keep legacy single-DA fields pointed at the first authority */
+        snprintf(cfg->da_address, sizeof(cfg->da_address), "%s",
+                 cfg->da_list[0].address);
+        cfg->da_port = cfg->da_list[0].port;
     }
     else if (strcmp(key, "DataDir") == 0 || strcmp(key, "DataDirectory") == 0) {
         snprintf(cfg->data_dir, sizeof(cfg->data_dir), "%s", value);
@@ -837,7 +930,9 @@ int moor_config_load(moor_config_t *cfg, const char *path) {
         return -1;
     }
 
-    char line[1024];
+    /* 4300 bytes: a DirAuthority line can carry an inline ML-DSA-65 pubkey
+     * (MOOR_MLDSA_PK_LEN*2 = 3904 hex chars) plus addr:port and Ed25519. */
+    char line[4300];
     int lineno = 0;
     while (fgets(line, sizeof(line), f)) {
         lineno++;
@@ -924,70 +1019,16 @@ int moor_enclave_load(moor_config_t *cfg, const char *path) {
             continue;
         }
 
-        /* Parse: address:port ed25519hex [mldsahex] */
-        char addr_port[80] = {0};
-        char hex_pk[128] = {0};
-        char hex_pq[MOOR_MLDSA_PK_LEN * 2 + 1];
-        hex_pq[0] = '\0';
-        if (sscanf(line, "%79s %127s %3904s", addr_port, hex_pk, hex_pq) < 1) continue;
-
-        /* Split address:port.  IPv6 uses bracket notation: [::1]:9030 */
-        char *port_str = NULL;
-        if (addr_port[0] == '[') {
-            /* IPv6: [addr]:port */
-            char *bracket = strchr(addr_port, ']');
-            if (!bracket) {
-                LOG_ERROR("enclave: line %d: unterminated IPv6 bracket", lineno);
-                fclose(f);
-                return -1;
-            }
-            if (bracket[1] == ':')
-                port_str = bracket + 2;
-            *bracket = '\0';
-            /* Skip leading '[' */
-            memmove(addr_port, addr_port + 1, strlen(addr_port + 1) + 1);
-        } else {
-            /* IPv4: addr:port */
-            char *colon = strrchr(addr_port, ':');
-            if (colon) {
-                *colon = '\0';
-                port_str = colon + 1;
-            }
-        }
-        if (!addr_port[0]) {
-            LOG_ERROR("enclave: line %d: empty address", lineno);
+        /* Parse "address:port ed25519hex [mldsahex]" via the shared helper. */
+        moor_da_entry_t *da = &cfg->da_list[cfg->num_das];
+        if (parse_da_entry_line(da, line) != 0) {
+            LOG_ERROR("enclave: line %d: malformed DA entry", lineno);
             fclose(f);
             return -1;
         }
-        uint16_t port = port_str ? (uint16_t)atoi(port_str) : 0;
-        if (port == 0) port = MOOR_DEFAULT_DIR_PORT;
-
-        moor_da_entry_t *da = &cfg->da_list[cfg->num_das];
-        snprintf(da->address, sizeof(da->address), "%s", addr_port);
-        da->port = port;
-
-        /* Parse hex public key (optional — zero if not provided) */
-        if (hex_pk[0] && strlen(hex_pk) == 64) {
-            for (int i = 0; i < 32; i++) {
-                unsigned int b;
-                sscanf(hex_pk + i * 2, "%02x", &b);
-                da->identity_pk[i] = (uint8_t)b;
-            }
-        }
-
-        /* Optional ML-DSA-65 pubkey (3rd token). Its presence marks this DA
-         * PQ-capable, so clients REQUIRE a valid ML-DSA signature on the
-         * consensus (not just Ed25519) -- closes the enclave PQ-downgrade gap. */
-        if (hex_pq[0] && strlen(hex_pq) == (size_t)MOOR_MLDSA_PK_LEN * 2) {
-            for (int i = 0; i < MOOR_MLDSA_PK_LEN; i++) {
-                unsigned int b;
-                sscanf(hex_pq + i * 2, "%02x", &b);
-                da->pq_identity_pk[i] = (uint8_t)b;
-            }
-            da->has_pq = 1;
+        if (da->has_pq)
             LOG_INFO("enclave: DA %s:%u is PQ-capable (ML-DSA enforced)",
                      da->address, da->port);
-        }
 
         cfg->num_das++;
     }
