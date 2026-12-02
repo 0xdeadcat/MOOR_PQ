@@ -170,6 +170,7 @@ static void print_usage(const char *prog) {
         "  --enclave <file>      Load independent network DAs from enclave file\n"
         "  --control-port <port> Control port (Tor-compatible protocol)\n"
         "  --daemon              Fork to background\n"
+        "  --testing-network     Private/loopback test net (relax public-IP checks)\n"
         "  --User <name>         Drop privileges to user after binding (Unix)\n"
         "  -v                    Verbose logging\n"
         "  -h, --help            Show this help\n",
@@ -278,6 +279,9 @@ static void parse_args_into_config(moor_config_t *cfg, int argc, char **argv) {
         }
         else if (strcmp(argv[i], "--dir-cache") == 0) {
             moor_config_set(cfg, "DirCache", "1");
+        }
+        else if (strcmp(argv[i], "--testing-network") == 0) {
+            moor_config_set(cfg, "TestingNetwork", "1");
         }
         else if (strcmp(argv[i], "--socks-port") == 0 && i + 1 < argc) {
             moor_config_set(cfg, "SocksPort", argv[++i]);
@@ -1709,6 +1713,7 @@ static int run_da(void) {
     }
 
     g_da_config.pow_difficulty = g_pow_difficulty;
+    g_da_config.testing_network = g_config.testing_network;
     g_da_config.min_suite = (uint8_t)g_min_suite;
 
     moor_da_init(&g_da_config);

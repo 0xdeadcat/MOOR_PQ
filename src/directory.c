@@ -445,8 +445,9 @@ static int da_add_relay_unlocked(moor_da_config_t *config,
         return -1;
     }
 
-    /* Reject relays advertising private/reserved addresses */
-    if (da_is_private_address(desc->address)) {
+    /* Reject relays advertising private/reserved addresses -- except on a
+     * TestingNetwork, whose relays live on 127.0.0.0/8 / RFC1918 / ::1. */
+    if (!config->testing_network && da_is_private_address(desc->address)) {
         LOG_WARN("DA: rejecting descriptor with private address %s", desc->address);
         return -1;
     }
@@ -2061,8 +2062,15 @@ static int da_dispatch_request(int client_fd, moor_da_config_t *config,
             /* Verify source IP matches advertised address. Fail-closed:
              * if getpeername fails we cannot verify, so reject -- otherwise
              * a descriptor advertising any IP would be trusted whenever the
-             * kernel refuses the lookup (e.g. socket torn down under us). */
-            {
+             * kernel refuses the lookup (e.g. socket torn down under us).
+             *
+             * TestingNetwork skips this: on a loopback/LAN test net every
+             * relay dials the DA from one host (127.0.0.1) yet advertises a
+             * distinct address, so equality can never hold. This gate is the
+             * single reason a self-contained test net could never register a
+             * relay (→ 0-relay consensus → no circuits). Spoofing is a public-
+             * network threat only, so the relaxation is sound here. */
+            if (!config->testing_network) {
                 struct sockaddr_storage peer_ss;
                 socklen_t peer_len = sizeof(peer_ss);
                 if (getpeername(client_fd, (struct sockaddr *)&peer_ss,

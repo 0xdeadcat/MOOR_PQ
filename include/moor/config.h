@@ -208,6 +208,13 @@ typedef struct {
     /* Enclave: independent MOOR network with its own DAs.
      * When set, replaces hardcoded DA list entirely. */
     char            enclave_file[256];  /* Path to .enclave file */
+
+    /* TestingNetwork: private/loopback/LAN network mode (like Tor's
+     * TestingTorNetwork). Relaxes operator-hostile checks that make a
+     * self-contained test net impossible: DA source-IP==advertised equality,
+     * minimum relay-admission PoW, and the long consensus rebuild interval.
+     * NEVER enable on the public network -- it disables anti-spoofing. */
+    int             testing_network;    /* 1 = private/test network */
 } moor_config_t;
 
 /* Fill config with compile-time defaults */

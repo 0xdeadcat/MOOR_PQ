@@ -111,6 +111,9 @@ typedef struct {
     int      num_peers;
     /* PoW difficulty for relay admission */
     int      pow_difficulty;
+    /* TestingNetwork: relax source-IP==advertised on relay PUBLISH so a
+     * loopback/LAN test net (all relays dial from one host) can register. */
+    int      testing_network;
     /* Crypto-agility floor this DA advertises (0 => default 0x01). */
     uint8_t  min_suite;
     /* BadExit: DA-configured bad exit identities */

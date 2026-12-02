@@ -1987,10 +1987,14 @@ int moor_relay_handle_relay(moor_connection_t *conn,
                     return -1;
                 }
 
-                /* Reject EXTEND to private/reserved addresses (SSRF prevention) */
-                if (is_private_address(next_addr)) {
-                    LOG_WARN("EXTEND: rejecting private/reserved address");
-                    return -1;
+                /* Reject EXTEND to private/reserved addresses (SSRF prevention).
+                 * TestingNetwork relays extend to each other on loopback. */
+                {
+                    extern moor_config_t g_config;
+                    if (!g_config.testing_network && is_private_address(next_addr)) {
+                        LOG_WARN("EXTEND: rejecting private/reserved address");
+                        return -1;
+                    }
                 }
 
                 /* Tor-aligned EXTEND: try to reuse an existing channel to
@@ -2175,9 +2179,12 @@ int moor_relay_handle_relay(moor_connection_t *conn,
                     LOG_WARN("EXTEND2: rejecting loop to self");
                     return -1;
                 }
-                if (is_private_address(next_addr)) {
-                    LOG_WARN("EXTEND2: rejecting private address");
-                    return -1;
+                {
+                    extern moor_config_t g_config;
+                    if (!g_config.testing_network && is_private_address(next_addr)) {
+                        LOG_WARN("EXTEND2: rejecting private address");
+                        return -1;
+                    }
                 }
 
                 /* Same fast-path / slow-path as EXTEND */
@@ -2791,11 +2798,15 @@ int moor_relay_handle_relay(moor_connection_t *conn,
                         memcpy(next_identity_pk, reassembled + 66, 32);
                         memcpy(client_eph_pk_ext, reassembled + 98, 32);
 
-                        /* Reject EXTEND_PQ to private/reserved addresses (SSRF) */
-                        if (is_private_address(next_addr)) {
-                            LOG_WARN("EXTEND_PQ: rejecting private address");
-                            __sync_fetch_and_sub(&g_extend_pq_inflight, 1);
-                            return -1;
+                        /* Reject EXTEND_PQ to private/reserved addresses (SSRF).
+                         * TestingNetwork relays extend on loopback. */
+                        {
+                            extern moor_config_t g_config;
+                            if (!g_config.testing_network && is_private_address(next_addr)) {
+                                LOG_WARN("EXTEND_PQ: rejecting private address");
+                                __sync_fetch_and_sub(&g_extend_pq_inflight, 1);
+                                return -1;
+                            }
                         }
 
                         /* Fast path / slow path — channel-based */
@@ -2926,11 +2937,15 @@ int moor_relay_handle_relay(moor_connection_t *conn,
                     return -1;
                 }
 
-                /* Reject EXTEND_PQ to private/reserved addresses (SSRF) */
-                if (is_private_address(next_addr)) {
-                    LOG_WARN("EXTEND_PQ: rejecting private address");
-                    __sync_fetch_and_sub(&g_extend_pq_inflight, 1);
-                    return -1;
+                /* Reject EXTEND_PQ to private/reserved addresses (SSRF).
+                 * TestingNetwork relays extend to each other on loopback. */
+                {
+                    extern moor_config_t g_config;
+                    if (!g_config.testing_network && is_private_address(next_addr)) {
+                        LOG_WARN("EXTEND_PQ: rejecting private address");
+                        __sync_fetch_and_sub(&g_extend_pq_inflight, 1);
+                        return -1;
+                    }
                 }
 
                 /* Try to reuse existing channel to next hop.

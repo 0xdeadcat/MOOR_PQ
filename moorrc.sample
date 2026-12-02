@@ -34,6 +34,15 @@
 #Daemon 0
 #PidFile /var/run/moor.pid
 
+## TestingNetwork: run a private MOOR network on loopback/LAN (like Tor's
+## TestingTorNetwork). Relaxes checks that assume the public internet so a
+## self-contained net can form: DAs accept relays advertising loopback/private
+## addresses and skip the source-IP==advertised equality check, and relays
+## extend to each other over private addresses. Set on EVERY node (DA, relay,
+## client) of the test net. NEVER enable on the public network -- it disables
+## anti-spoofing of relay descriptors.
+#TestingNetwork 1
+
 ## Control port (Tor-compatible protocol for controllers)
 #ControlPort 9051
 #ControlPortPassword mypassword

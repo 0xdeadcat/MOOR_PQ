@@ -823,6 +823,9 @@ int moor_config_set(moor_config_t *cfg, const char *key, const char *value) {
     else if (strcmp(key, "DirCache") == 0) {
         cfg->dir_cache = atoi(value);
     }
+    else if (strcmp(key, "TestingNetwork") == 0) {
+        cfg->testing_network = atoi(value);
+    }
     else if (strcmp(key, "Daemon") == 0) {
         cfg->daemon_mode = atoi(value);
     }
@@ -1093,8 +1096,9 @@ int moor_config_validate(const moor_config_t *cfg) {
                       "(auto-detection failed -- behind NAT?)");
             return -1;
         }
-        /* Warn if advertising a loopback address */
-        if (cfg->advertise_addr[0] != '\0') {
+        /* Reject advertising a loopback address -- except on a TestingNetwork,
+         * where a whole net runs on 127.0.0.0/8 (or ::1) by design. */
+        if (cfg->advertise_addr[0] != '\0' && !cfg->testing_network) {
             struct in_addr ia;
             if (inet_pton(AF_INET, cfg->advertise_addr, &ia) == 1) {
                 uint32_t ip = ntohl(ia.s_addr);
