@@ -115,6 +115,11 @@ struct moor_connection {
     uint8_t  recv_prev_key[32];
     int      send_prev_valid;
     int      recv_prev_valid;
+    /* Reachability self-test: a relay intentionally dials its own OR port to
+     * confirm it is reachable (Tor does the same). That is a self-loop by
+     * definition, so the self-loop guard must be bypassed for this one
+     * connection. Set before moor_connection_connect(); off everywhere else. */
+    int      allow_self_connect;
 };
 
 /* Link rekey threshold: rotate after this many records in the current

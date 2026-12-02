@@ -3970,6 +3970,9 @@ int moor_relay_self_test(const moor_relay_config_t *config) {
         /* Noise_IK requires knowing the peer's identity -- we're connecting
          * to ourselves, so set our own identity_pk as the peer */
         memcpy(conn->peer_identity, config->identity_pk, 32);
+        /* Dialing our own OR port is the whole point of a reachability test:
+         * bypass the self-loop guard for this one connection. */
+        conn->allow_self_connect = 1;
 
         if (moor_connection_connect(conn, addr, port,
                                      config->identity_pk,

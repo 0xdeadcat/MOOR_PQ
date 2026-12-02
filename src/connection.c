@@ -1172,7 +1172,7 @@ int moor_connection_connect(moor_connection_t *conn,
               conn->peer_identity[0], conn->peer_identity[1],
               conn->peer_identity[2], conn->peer_identity[3]);
 
-    if (is_self_target(address, port)) {
+    if (is_self_target(address, port) && !conn->allow_self_connect) {
         LOG_WARN("refusing self-loop OR connect to %s:%u", address, port);
         return -1;
     }
