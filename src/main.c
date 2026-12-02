@@ -2202,6 +2202,12 @@ static void *client_consensus_refresh_thread(void *arg) {
 
     if (ok) {
         moor_socks5_update_consensus(fresh);
+        /* Persist the refreshed consensus so the on-disk cache tracks the
+         * latest one, not just the bootstrap-era copy. This is what makes
+         * the emergency cached-consensus fallback useful across a restart
+         * that happens during a later DA outage. */
+        if (g_config.data_dir[0])
+            moor_consensus_cache_save(fresh, g_config.data_dir);
         LOG_INFO("client: consensus refreshed (%u relays)", fresh->num_relays);
     }
     moor_consensus_cleanup(fresh);

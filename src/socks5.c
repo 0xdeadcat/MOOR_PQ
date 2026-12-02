@@ -1833,11 +1833,23 @@ int moor_socks5_start(const moor_socks5_config_t *config) {
                     fetched = 1;
             }
         }
+        /* Last resort: every live source is unreachable (DA DoS / outage).
+         * Fall back to the authenticated on-disk cached consensus if it is
+         * still reasonably live, so the client can come up and route instead
+         * of refusing to start. The periodic refresh keeps retrying for a
+         * fresh one. (The cache-first check above only accepts an in-window
+         * `is_valid` consensus; this accepts the bounded emergency window.) */
+        if (!fetched && g_config.data_dir[0] &&
+            moor_client_load_cached_emergency(&g_client_consensus,
+                                              g_config.data_dir) == 0) {
+            fetched = 1;
+            have_cons = 1;  /* already on disk -- don't re-save below */
+        }
         if (!fetched) {
             LOG_ERROR("failed to fetch consensus from any source");
             return -1;
         }
-        if (g_config.data_dir[0])
+        if (!have_cons && g_config.data_dir[0])
             moor_consensus_cache_save(&g_client_consensus, g_config.data_dir);
     }
 

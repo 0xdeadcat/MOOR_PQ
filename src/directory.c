@@ -3896,6 +3896,68 @@ int moor_consensus_is_valid(const moor_consensus_t *cons) {
     return (now >= lower && now < cons->valid_until) ? 1 : 0;
 }
 
+/* Reasonably-live: like is_valid but extends the upper bound by a bounded
+ * emergency grace past valid_until. Used ONLY as a last resort to accept a
+ * cached consensus when every live directory source is unreachable, so a
+ * client restarting during a DA DoS/outage can still come up and route.
+ * The window is bounded (not "any age") to limit how far an adversary who
+ * merely blocks the DAs can pin a client to an outdated relay set. */
+int moor_consensus_is_reasonably_live(const moor_consensus_t *cons) {
+    uint64_t now = (uint64_t)time(NULL);
+    uint64_t skew = 5;
+    uint64_t lower = (cons->valid_after > skew) ? cons->valid_after - skew : 0;
+    uint64_t upper = cons->valid_until + MOOR_CONSENSUS_EMERGENCY_GRACE_SEC;
+    return (now >= lower && now < upper) ? 1 : 0;
+}
+
+/* Emergency bootstrap fallback. Load the on-disk cached consensus and accept
+ * it only if it (a) is cryptographically authenticated by a true majority of
+ * the configured trust anchors (hybrid Ed25519 + ML-DSA, same gate as a live
+ * fetch) and (b) falls within the bounded reasonably-live window. This keeps
+ * authenticity strict while relaxing ONLY freshness, and only when there is
+ * no live source at all. Returns 0 on success (cons populated), -1 otherwise
+ * (cons left cleaned up). */
+int moor_client_load_cached_emergency(moor_consensus_t *cons,
+                                      const char *data_dir) {
+    if (!cons || !data_dir || !data_dir[0]) return -1;
+
+    /* Free any stale relay array a prior failed load left on this struct. */
+    moor_consensus_cleanup(cons);
+
+    if (moor_consensus_cache_load(cons, data_dir) != 0)
+        return -1;  /* no cache on disk, or corrupt */
+
+    if (g_num_trusted_da_keys == 0) {
+        LOG_WARN("emergency consensus: no trusted DA keys configured; "
+                 "refusing cached consensus");
+        moor_consensus_cleanup(cons);
+        return -1;
+    }
+    if (moor_consensus_verify_hybrid(cons, g_trusted_da_keys,
+                                     g_num_trusted_da_keys) != 0) {
+        LOG_WARN("emergency consensus: cached consensus failed DA signature "
+                 "verification; refusing");
+        moor_consensus_cleanup(cons);
+        return -1;
+    }
+    if (!moor_consensus_is_reasonably_live(cons)) {
+        LOG_WARN("emergency consensus: cached consensus too old (beyond "
+                 "valid_until + %dh grace); refusing",
+                 MOOR_CONSENSUS_EMERGENCY_GRACE_SEC / 3600);
+        moor_consensus_cleanup(cons);
+        return -1;
+    }
+
+    uint64_t now = (uint64_t)time(NULL);
+    long age_min = cons->valid_until > now
+                 ? 0 : (long)((now - cons->valid_until) / 60);
+    LOG_WARN("emergency consensus: all directory authorities unreachable -- "
+             "routing on authenticated cached consensus (%u relays, %ld min "
+             "past valid_until). Will keep retrying for a fresh one.",
+             cons->num_relays, age_min);
+    return 0;
+}
+
 /* --- DA Signing Key Cert Operations (Phase 8) --- */
 
 int moor_da_generate_signing_cert(moor_da_config_t *config) {

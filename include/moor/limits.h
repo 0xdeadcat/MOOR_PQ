@@ -52,6 +52,10 @@
 #define MOOR_HANDSHAKE_TIMEOUT      30      /* Link handshake timeout (seconds) */
 #define MOOR_DA_REQUEST_TIMEOUT     10      /* DA request timeout (seconds) */
 #define MOOR_CONSENSUS_INTERVAL     3600    /* Consensus publish interval (seconds) */
+#define MOOR_CONSENSUS_EMERGENCY_GRACE_SEC  86400  /* Max age past valid_until a cached
+                                                    * consensus may be accepted for
+                                                    * emergency bootstrap when all DAs
+                                                    * are unreachable (DA DoS/outage) */
 #define MOOR_CIRCUIT_ROTATE_SECS    600     /* Circuit rotation period (seconds) */
 #define MOOR_HS_CIRCUIT_MAX_AGE     3600    /* HS rendezvous circuit max idle age (1h) */
 #define MOOR_RELAY_CIRCUIT_MAX_AGE  86400  /* Relay-side max circuit lifetime (24h) */

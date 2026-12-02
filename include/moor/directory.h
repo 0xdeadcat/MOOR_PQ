@@ -233,6 +233,13 @@ int moor_consensus_cache_load(moor_consensus_t *cons,
                                const char *data_dir);
 int moor_consensus_is_fresh(const moor_consensus_t *cons);
 int moor_consensus_is_valid(const moor_consensus_t *cons);
+/* Last-resort freshness window: valid_after-skew .. valid_until + emergency
+ * grace. For accepting a cached consensus when all DAs are unreachable. */
+int moor_consensus_is_reasonably_live(const moor_consensus_t *cons);
+/* Emergency bootstrap: load + verify (DA sigs) + reasonably-live check of the
+ * on-disk cached consensus. Returns 0 on success (cons populated), -1 else. */
+int moor_client_load_cached_emergency(moor_consensus_t *cons,
+                                      const char *data_dir);
 
 /* Client-side: fetch consensus with fallback directory servers */
 int moor_client_fetch_consensus_fallback(moor_consensus_t *cons,
