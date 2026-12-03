@@ -4059,9 +4059,11 @@ int moor_client_fetch_microdesc_consensus(moor_microdesc_consensus_t *mc,
     if (ret <= 0) return -1;
 
     /* Freshness + DA-signature verification (parity with full-consensus fetch).
-     * Body hash only uses identity_pk + bandwidth + timestamps + num_relays —
-     * all present in microdesc — so we synthesize a minimal shadow consensus
-     * and delegate to moor_consensus_verify_hybrid. */
+     * The signed body hash covers timestamps + min_suite + num_relays +
+     * per-relay identity_pk/bandwidth — all carried in the microdesc — so we
+     * synthesize a shadow consensus from those fields and delegate to
+     * moor_consensus_verify_hybrid. Every signed field must be copied: missing
+     * one (min_suite was the historical bug) silently breaks verification. */
     if (g_num_trusted_da_keys == 0) {
         LOG_ERROR("microdesc: no trusted DA keys configured");
         moor_microdesc_consensus_cleanup(mc);
@@ -4076,6 +4078,7 @@ int moor_client_fetch_microdesc_consensus(moor_microdesc_consensus_t *mc,
     shadow.valid_after = mc->valid_after;
     shadow.fresh_until = mc->fresh_until;
     shadow.valid_until = mc->valid_until;
+    shadow.min_suite = mc->min_suite;  /* signed since 1928191 — must match */
     shadow.num_relays = mc->num_relays;
     for (uint32_t i = 0; i < mc->num_relays; i++) {
         memcpy(shadow.relays[i].identity_pk, mc->relays[i].identity_pk, 32);
