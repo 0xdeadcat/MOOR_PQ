@@ -44,14 +44,22 @@ echo "== MOOR testnet =="
 echo "   binary : $MOOR"
 echo "   run dir: $RUN"
 echo "   relays : $NREL"
-rm -rf "$RUN"; mkdir -p "$RUN/DA" "$RUN/cli" "$RUN/www"
+rm -rf "$RUN"; mkdir -p "$RUN/DA" "$RUN/cli" "$RUN/www" "$RUN/hs" "$RUN/hskeys"
 for n in $(seq 1 "$NREL"); do mkdir -p "$RUN/r$n"; done
 
 # --- local origin server (the "website" the exit connects to) ---
+pkill -f "http.server $ORIGIN" 2>/dev/null; sleep 1
 echo "moor-testnet-ok $(date +%s)" > "$RUN/www/probe.txt"
 ( cd "$RUN/www" && exec python3 -m http.server "$ORIGIN" --bind 127.0.0.1 ) \
     >"$RUN/origin.log" 2>&1 &
 ORIGIN_PID=$!
+# Confirm the origin actually bound — a stale server on this port would
+# otherwise serve the wrong bytes and make the circuit test lie.
+sleep 1
+probe_want="$(cat "$RUN/www/probe.txt")"
+if [ "$(curl -s --max-time 5 "http://127.0.0.1:$ORIGIN/probe.txt" 2>/dev/null)" != "$probe_want" ]; then
+    fail "origin server did not bind cleanly on :$ORIGIN (port already in use?)"
+fi
 
 # --- DA enclave keypair ---
 echo "== keygen DA enclave =="
@@ -92,6 +100,21 @@ echo
 [ "$ok" = 1 ] || fail "DA never built a consensus with $NREL relays (see $RUN/DA.log)"
 echo "   consensus OK"
 
+echo "== launch hidden service (forwards .moor -> origin :$ORIGIN) =="
+launch "$RUN/hs.log" "$MOOR" --mode hs --hs-dir "$RUN/hskeys" --hs-port "$ORIGIN" \
+  --DataDirectory "$RUN/hs" "${common[@]}"
+# wait for the HS to publish its descriptor and establish intro points
+echo -n "== waiting for HS descriptor publish + intro circuits "
+ok=0
+for i in $(seq 1 60); do
+  if grep -aqE "registered intro circuit" "$RUN/hs.log"; then ok=1; break; fi
+  echo -n "."; sleep 1
+done
+echo
+HS_ADDR="$(cat "$RUN/hskeys/hostname" 2>/dev/null)"
+[ "$ok" = 1 ] && [ -n "$HS_ADDR" ] || fail "HS never published / established intros (see $RUN/hs.log)"
+echo "   HS published: $HS_ADDR"
+
 echo "== launch client (SOCKS :$SOCKS) =="
 launch "$RUN/cli.log" "$MOOR" --mode client --SocksPort "$SOCKS" \
   --DataDirectory "$RUN/cli" "${common[@]}"
@@ -111,14 +134,17 @@ echo "== fetch through the circuit =="
 got="$(curl -s --max-time 30 -x "socks5h://127.0.0.1:$SOCKS" \
         "http://127.0.0.1:$ORIGIN/probe.txt" 2>/dev/null)"
 want="$(cat "$RUN/www/probe.txt")"
-if [ "$got" = "$want" ]; then
-  echo
-  echo "   >>> PASS: fetched '$got' through a 3-hop PQ circuit"
-  echo
-  echo "PASS"
-  exit 0
-else
-  echo "   got : '$got'"
-  echo "   want: '$want'"
-  fail "payload mismatch through circuit (logs in $RUN)"
-fi
+[ "$got" = "$want" ] || { echo "   got : '$got'"; echo "   want: '$want'";
+  fail "plain-exit payload mismatch through circuit (logs in $RUN)"; }
+echo "   >>> exit circuit OK: fetched '$got' through a 3-hop PQ circuit"
+
+echo "== fetch the hidden service ($HS_ADDR) =="
+hsgot="$(curl -s --max-time 45 -x "socks5h://127.0.0.1:$SOCKS" \
+          "http://$HS_ADDR/probe.txt" 2>/dev/null)"
+[ "$hsgot" = "$want" ] || { echo "   got : '$hsgot'"; echo "   want: '$want'";
+  fail "hidden-service payload mismatch (logs in $RUN)"; }
+echo "   >>> hidden service OK: fetched '$hsgot' via rendezvous"
+
+echo
+echo "PASS: exit circuit + hidden service both carry traffic end to end"
+exit 0
