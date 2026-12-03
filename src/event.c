@@ -168,6 +168,19 @@ int moor_event_modify(int fd, int events) {
     return -1;
 }
 
+int moor_event_activate(int fd, int events) {
+    for (int i = 0; i < g_num_entries; i++) {
+        if (g_entries[i].active && g_entries[i].fd == fd && g_entries[i].ev) {
+            /* event_active schedules the callback for the next loop iteration
+             * without requiring kernel readiness -- the loop services other
+             * pending events first, then revisits this fd. */
+            event_active(g_entries[i].ev, moor_to_lev(events) & ~EV_PERSIST, 0);
+            return 0;
+        }
+    }
+    return -1;
+}
+
 int moor_event_remove(int fd) {
     for (int i = 0; i < g_num_entries; i++) {
         if (g_entries[i].active && g_entries[i].fd == fd) {

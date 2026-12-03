@@ -1193,7 +1193,7 @@ static void relay_conn_read_cb(int fd, int events, void *arg) {
     }
 
     moor_cell_t cell;
-    int ret;
+    int ret = 0;
     int count = 0;
     while (count < 64 && (ret = moor_connection_recv_cell(conn, &cell)) == 1) {
         moor_relay_process_cell(conn, &cell);
@@ -1214,6 +1214,13 @@ static void relay_conn_read_cb(int fd, int events, void *arg) {
         moor_event_remove(conn->fd);
         moor_circuit_teardown_for_conn(conn);
         moor_connection_close(conn);
+    } else if (ret == 1) {
+        /* Stopped at the per-wakeup cap with cells still buffered in userspace.
+         * This conn carries backward (response) cells from the next hop; a
+         * one-way burst like a multi-cell PIR descriptor response delivers no
+         * new socket bytes afterward, so level-triggered readiness won't re-fire
+         * and the tail cells would strand. Re-queue to finish draining. */
+        moor_event_activate(conn->fd, MOOR_EVENT_READ);
     }
 }
 

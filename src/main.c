@@ -723,6 +723,13 @@ static void relay_read_cb(int fd, int events, void *arg) {
             moor_event_remove(conn->fd);
             moor_circuit_teardown_for_conn(conn);
             moor_connection_close(conn);
+        } else if (ret == 1) {
+            /* Stopped at the per-wakeup cap (not because data ran out). More
+             * cells may already sit in the userspace recv_buf; level-triggered
+             * readiness won't re-fire without new socket bytes, so a one-way
+             * burst (e.g. a 67-cell PIR descriptor response) would otherwise
+             * strand its tail cells. Re-queue this fd to finish draining. */
+            moor_event_activate(conn->fd, MOOR_EVENT_READ);
         }
     }
 }
@@ -3113,6 +3120,12 @@ static void hs_rp_read_cb(int fd, int events, void *arg) {
                 g_num_hs_rp_ctxs--;
             }
         }
+    } else if (ret == 1 && ctx->conn && ctx->conn->state == CONN_STATE_OPEN) {
+        /* Stopped at the per-wakeup cap with cells still buffered in userspace.
+         * A one-way inbound burst over the RP circuit (large HS response) sends
+         * no more socket bytes, so level-triggered readiness won't re-fire and
+         * the tail would strand. Re-queue this fd to finish draining. */
+        moor_event_activate(ctx->conn->fd, MOOR_EVENT_READ);
     }
 }
 
@@ -3264,6 +3277,11 @@ static void hs_intro_read_cb(int fd, int events, void *arg) {
          * (conn->state goes from OPEN to HANDSHAKING under the RP
          * circuit's feet).  The timer-based approach is safe. */
         ctx->config->intros_need_reestablish = 1;
+    } else if (ret == 1 && ctx->conn && ctx->conn->state == CONN_STATE_OPEN) {
+        /* Stopped at the per-wakeup cap with cells still buffered in userspace;
+         * re-queue so a burst that delivers no further socket bytes still
+         * drains fully (see hs_rp_read_cb / relay_conn_read_cb). */
+        moor_event_activate(ctx->conn->fd, MOOR_EVENT_READ);
     }
 }
 

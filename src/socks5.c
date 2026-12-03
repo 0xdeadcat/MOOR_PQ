@@ -1714,6 +1714,13 @@ static void circuit_read_cb(int fd, int events, void *arg) {
          * moor_circuit_nullify_conn to clean any remaining refs. */
         moor_event_remove(conn->fd);
         moor_connection_close(conn);
+    } else if (ret == 1) {
+        /* Stopped at the per-wakeup cap with cells still buffered in userspace.
+         * A one-way inbound burst (e.g. a large hidden-service response over the
+         * rendezvous circuit) delivers no more socket bytes afterward, so
+         * level-triggered readiness won't re-fire and the tail would strand.
+         * Re-queue this fd to finish draining. */
+        moor_event_activate(conn->fd, MOOR_EVENT_READ);
     }
 }
 

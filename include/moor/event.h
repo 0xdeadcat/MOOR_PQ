@@ -34,6 +34,14 @@ int moor_event_add(int fd, int events, moor_event_cb callback, void *arg);
 /* Modify events for an existing fd */
 int moor_event_modify(int fd, int events);
 
+/* Re-queue an fd's callback to run again on the next event-loop iteration,
+ * as if `events` had just fired. Used to continue draining a connection whose
+ * read handler stopped at its per-wakeup cell cap with cells still buffered in
+ * userspace -- level-triggered readiness won't re-fire without new socket data.
+ * Fairness is preserved: other ready fds are serviced before the re-queued one.
+ * Returns 0 if the fd was found and re-queued, -1 otherwise. */
+int moor_event_activate(int fd, int events);
+
 /* Remove a file descriptor from the event loop */
 int moor_event_remove(int fd);
 
